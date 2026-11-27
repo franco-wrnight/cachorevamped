@@ -1,4 +1,4 @@
-# Cacho-CPP (Edición Semestre 2026-2)
+# Cacho-CPP (Revamped 2026-2)
 
 Implementación en C++ del motor del juego **Cacho** (reglas Alalay con **Bono de Chicas +40 pts**), incluyendo una API Web y un Cliente Web interactivo.
 

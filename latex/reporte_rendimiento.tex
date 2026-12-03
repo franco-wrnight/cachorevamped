@@ -1,0 +1,261 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage{hyperref}
+
+\title{Reporte de rendimiento del bot \textbf{Tesla}\\\large Cacho 2026.2}
+\author{}
+\date{2 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\section{Resumen}
+
+Tesla jugó contra dos jugadores aleatorios (\texttt{JugadorAleatorio}), con el
+motor original y sin modificar ningún archivo del motor.
+
+\begin{itemize}
+  \item \textbf{Puntaje promedio:} $270{,}5$ puntos ($\pm 0{,}8$ con 95\,\% de
+        confianza, en 10\,000 partidas). Sin contar las partidas terminadas por
+        dormida, el promedio es $272{,}6$.
+  \item \textbf{Porcentaje de victorias:} $100\,\%$ con las reglas oficiales
+        (la dormida cuenta como victoria) y $99{,}44\,\%$ con el conteo de
+        \texttt{Tournament}, que solo compara puntajes.
+  \item \textbf{Tiempo:} unos $2{,}2$\,s por cada 1\,000 partidas, muy por
+        debajo del límite de 10\,s.
+  \item \textbf{Validez:} de 357\,552 llamadas a \texttt{jugar}, ninguna
+        devolvió un índice fuera de $[0,\ \texttt{actuacionesPosibles.size()}-1]$.
+\end{itemize}
+
+\section{Verificación contra el README y la documentación oficial}
+
+Se revisó Tesla contra \texttt{README.md}, \texttt{documentacion.html}
+(semestre 2026-2) y los requisitos técnicos de entrega.
+
+\begin{center}
+\begin{tabular}{p{10.5cm}l}
+\toprule
+Requisito & Estado \\
+\midrule
+Hereda de \texttt{Jugador} e implementa el método virtual puro \texttt{jugar}
+  & Cumple \\
+Firma exacta de 2026-2:
+  \texttt{int jugar(const std::vector<int>\& dados,
+  const std::vector<Actuacion>\& actuacionesPosibles,
+  const std::map<std::string, Marcador>\& marcadores,
+  const Anotacion\& resultadoPrevio)}
+  & Cumple \\
+Devuelve un índice entre $0$ y \texttt{actuacionesPosibles.size()}$-1$
+  & Cumple (0 inválidos) \\
+Usa \texttt{resultadoPrevio.puntos == -1} para saber si no hubo \emph{sobre}
+  & Cumple \\
+Lee su planilla con \texttt{marcadores.at(nombre)}
+  & Cumple \\
+Usa \texttt{Anotacion\{puntos, juego\}} por nombre de campo, según el orden 2026-2
+  & Cumple \\
+Considera el Bono de Chicas (+40, \texttt{Marcador::PUNTOS\_BONO\_CHICAS})
+  & Cumple \\
+Maneja \texttt{grande} y \texttt{grande2}
+  & Cumple \\
+Toma la \emph{dormida}, que es victoria instantánea según la documentación
+  & Cumple \\
+Toma siempre \emph{se respeta} cuando está disponible
+  & Cumple \\
+Autocontenido en \texttt{Tesla.h}, solo con la biblioteca estándar de C++17
+  & Cumple \\
+Sin modificar \texttt{Jugador.h}, \texttt{Actuacion.h}, \texttt{Anotador.h},
+  \texttt{Marcador.h} ni \texttt{Tournament.h}
+  & Cumple \\
+Compila con \texttt{make} (\texttt{g++ -std=c++17 -Wall -Wextra -O2}) sin advertencias
+  & Cumple \\
+1\,000 partidas en menos de 10\,s
+  & Cumple ($\approx 2{,}2$\,s) \\
+Sin estado global ni \texttt{static}: se puede usar con
+  \texttt{Tournament::runParallel} (probado con AddressSanitizer y UBSan)
+  & Cumple \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+El índice siempre es válido por construcción: \texttt{jugar} empieza con
+\texttt{mejorIndice = 0} y solo lo cambia por un \texttt{i} que recorre
+\texttt{0 \dots{} actuacionesPosibles.size()-1}. Además, en ninguna de las
+pruebas el motor entregó una lista de actuaciones vacía.
+
+\paragraph{Diferencia entre la documentación y el motor.} La documentación y la
+API web (\texttt{api/CachoAPI.cpp}) tratan la dormida como victoria
+instantánea. En cambio, \texttt{Anotador::hacerJugar} y \texttt{Tournament}
+solo congelan el puntaje del jugador y siguen la partida. Tesla sigue la regla
+oficial y siempre toma la dormida. Por eso el conteo de \texttt{Tournament}
+marca algunas derrotas en partidas que, según el reglamento, Tesla ganó.
+
+\section{Metodología}
+
+\begin{itemize}
+  \item \textbf{Equipo:} Intel Core i5-10310U a 1,70\,GHz, Linux, GCC 16.2.0,
+        flags \texttt{-std=c++17 -Wall -Wextra -O2}, un solo hilo.
+  \item \textbf{Torneos:} \texttt{main.cpp} con \texttt{Tournament::run(100)} (cantidad original, 5 veces) y \texttt{run(1000)}
+        (3 veces).
+  \item \textbf{Benchmark detallado:} un programa aparte (fuera del repositorio)
+        que usa \texttt{Anotador} tal como está y envuelve a Tesla en una
+        subclase que mide el tiempo de cada llamada a \texttt{jugar} y revisa
+        que el índice sea válido. Se jugaron 10\,000 partidas.
+  \item \textbf{Línea base:} la misma configuración, pero con un jugador
+        aleatorio en el lugar de Tesla (10\,000 partidas).
+  \item \textbf{Victoria:} terminar primero; un empate en el primer lugar cuenta
+        como victoria, igual que en \texttt{Tournament}. En la columna
+        ``reglas oficiales'', la dormida también cuenta como victoria.
+\end{itemize}
+
+\section{Resultados}
+
+\subsection{Torneo con la cantidad original (\texttt{run(100)})}
+
+El \texttt{main.cpp} original del repositorio juega 100 partidas. Se repitió
+5 veces sin cambios en el motor.
+
+\begin{center}
+\begin{tabular}{crrr}
+\toprule
+Corrida & Victorias (Tournament) & Promedio Tesla & Tiempo (s) \\
+\midrule
+1 & 100 / 100 & 275,79 & 0,22 \\
+2 &  99 / 100 & 269,45 & 0,21 \\
+3 & 100 / 100 & 271,21 & 0,21 \\
+4 & 100 / 100 & 273,30 & 0,21 \\
+5 &  99 / 100 & 264,57 & 0,23 \\
+\midrule
+Total & 498 / 500 (99,6\,\%) & 270,86 & --- \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+En las 2 partidas perdidas Tesla terminó tercero. Es lo que pasa cuando una
+dormida temprana congela su puntaje en el conteo de \texttt{Tournament}; sin
+dormidas, Tesla perdió solo 1 de 10\,000 partidas.
+
+\subsection{Torneo de 1\,000 partidas (requisito de tiempo)}
+
+\begin{center}
+\begin{tabular}{crrrr}
+\toprule
+Corrida & Victorias (Tournament) & Promedio Tesla & Promedio rivales & Tiempo (s) \\
+\midrule
+1 &  998 / 1000 & 273,10 & 73,66 & 2,15 \\
+2 & 1000 / 1000 & 271,52 & 74,30 & 2,14 \\
+3 & 1000 / 1000 & 274,00 & 75,04 & 2,18 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Las 2 derrotas de la corrida 1 son partidas que Tesla terminó por dormida.
+
+\subsection{Benchmark de 10\,000 partidas}
+
+\begin{center}
+\begin{tabular}{lrr}
+\toprule
+Métrica & Tesla & Aleatorio (línea base) \\
+\midrule
+Puntaje promedio                        & 270,46 & 75,79 \\
+Puntaje promedio sin dormidas           & 272,61 & --- \\
+Desviación estándar                     & 42,28  & 29,13 \\
+Mínimo / máximo                         & 0 / 335 & 11 / 196 \\
+Victorias (reglas oficiales)            & 100,00\,\% & --- \\
+Victorias (conteo de \texttt{Tournament}) & 99,44\,\% & 34,38\,\% \\
+Bono de chicas logrado                  & 86,17\,\% & 0,02\,\% \\
+Partidas ganadas por Alalay             & 6,45\,\% & 0\,\% \\
+Partidas ganadas por dormida            & 1,49\,\% & 0,06\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Tesla saca en promedio unos $3{,}6$ veces los puntos de un jugador aleatorio.
+La línea base de $34{,}4\,\%$ es lo que se espera por azar con tres jugadores
+iguales, así que el rendimiento de Tesla se debe a sus decisiones.
+
+\subsection{Distribución del puntaje}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, bar width=14pt, width=13cm, height=6cm,
+  ymin=0, ylabel={Partidas},
+  xlabel={Puntaje final de Tesla},
+  symbolic x coords={0--49,50--99,100--149,150--199,200--249,250--299,300+},
+  xtick=data, nodes near coords, nodes near coords align={vertical},
+  x tick label style={font=\small},
+  enlarge x limits=0.1]
+\addplot coordinates {(0--49,25) (50--99,37) (100--149,31) (150--199,212)
+                      (200--249,1858) (250--299,4352) (300+,3485)};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+El $78{,}4\,\%$ de las partidas termina con 250 puntos o más. Los puntajes
+menores a 150 vienen casi todos de dormidas tempranas, que cuentan como
+victoria aunque el puntaje quede bajo.
+
+\subsection{Puntaje promedio por casilla}
+
+\begin{center}
+\begin{tabular}{lrrr}
+\toprule
+Casilla & Máximo posible & Promedio Tesla & Tachada (0 pts) \\
+\midrule
+Balas (1)    & 4  & 3,50  & 0,0\,\% \\
+Tontos (2)   & 8  & 7,13  & 0,0\,\% \\
+Trenes (3)   & 12 & 11,18 & 0,0\,\% \\
+Cuadras (4)  & 16 & 14,82 & 0,0\,\% \\
+Quinas (5)   & 20 & 19,07 & 0,0\,\% \\
+Senas (6)    & 24 & 22,98 & 0,0\,\% \\
+Escalera     & 25 & 20,53 & 4,8\,\% \\
+Full         & 35 & 30,45 & 0,1\,\% \\
+Póker        & 45 & 36,66 & 6,2\,\% \\
+Grande       & 50 & 40,70 & 17,9\,\% \\
+Grande 2     & 50 & 28,98 & 40,9\,\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Tesla nunca tacha una chica. Eso le permite conseguir el bono de chicas
+(40 puntos) en 86\,\% de las partidas. Lo que más se pierde son las grandes:
+la segunda grande queda tachada en el $41\,\%$ de las partidas.
+
+\subsection{Tiempo de decisión}
+
+\begin{center}
+\begin{tabular}{lr}
+\toprule
+Métrica & Valor \\
+\midrule
+Llamadas a \texttt{jugar} (10\,000 partidas) & 357\,552 \\
+Decisiones por partida                      & $\approx 36$ \\
+Tiempo medio por decisión                   & 39,6\,$\mu$s \\
+Peor decisión medida                        & 1,2\,ms \\
+Tiempo total de 1\,000 partidas             & $\approx 2{,}2$\,s \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Los 2,2\,s incluyen el motor y los dos jugadores aleatorios. Queda un margen de
+más de 4 veces respecto del límite de 10\,s.
+
+\section{Observaciones}
+
+\begin{itemize}
+  \item Tesla siempre juega primero en estas pruebas, porque así lo ordena el
+        torneo de \texttt{main.cpp}. Cuando Tesla logra Alalay ($\approx 6\,\%$),
+        la partida termina antes de que los rivales completen su marcador.
+  \item Solo se midió contra jugadores aleatorios. Para estimar el rendimiento
+        contra rivales más fuertes hay que enfrentarlo con otros bots.
+\end{itemize}
+
+\end{document}

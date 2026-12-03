@@ -1,0 +1,156 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[spanish,es-noshorthands]{babel}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{hyperref}
+
+\title{Cómo funciona \textbf{Tesla}\\\large Bot para Cacho 2026.2}
+\author{}
+\date{2 de diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\section{Idea general}
+
+Tesla es un bot \emph{voraz con valor esperado}. En cada llamada a
+\texttt{jugar} le asigna un valor a cada actuación posible y elige la de mayor
+valor. Las decisiones de relanzar se evalúan calculando el valor esperado
+exacto de la mano que va a salir.
+
+\section{Interfaz}
+
+Tesla hereda de \texttt{Jugador} e implementa la firma exacta del semestre
+2026-2:
+\begin{center}
+\begin{minipage}{0.85\linewidth}
+\small\ttfamily
+int jugar(const std::vector<int>\& dados,\\
+\hspace*{4.2em}const std::vector<Actuacion>\& actuacionesPosibles,\\
+\hspace*{4.2em}const std::map<std::string, Marcador>\& marcadores,\\
+\hspace*{4.2em}const Anotacion\& resultadoPrevio) override;
+\end{minipage}
+\end{center}
+Siempre devuelve un índice entre $0$ y
+\texttt{actuacionesPosibles.size()}$-1$.
+
+\section{Valor de anotar}
+
+Anotar no vale lo mismo que los puntos obtenidos. Importa cuánto se gana
+respecto de lo que esa casilla suele dar. Para cada casilla $j$ Tesla guarda un
+promedio de referencia $\mu_j$:
+
+\begin{center}
+\begin{tabular}{lcccccccccc}
+\toprule
+Casilla & 1 & 2 & 3 & 4 & 5 & 6 & Esc. & Full & Póker & Grande \\
+\midrule
+$\mu_j$ & 3,2 & 6,5 & 9,8 & 14,1 & 17,5 & 21,1 & 19,8 & 29,7 & 40,1 & 28,5 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+Con eso, el valor de anotar $p$ puntos en la casilla $j$ es
+\[
+  V(j,p) = p - \mu_j - 40\cdot \mathbb{1}\big[\,j \le 6,\ \text{bono posible},\ p < 3j\,\big].
+\]
+El último término es la penalización por el \emph{bono de chicas}. Si todavía
+se puede conseguir el bono, anotar una chica con menos de tres dados lo
+pierde, y eso cuesta 40 puntos.
+
+Al inicio de cada llamada, \texttt{leerMarcador} revisa qué casillas siguen
+abiertas (contando \emph{grande2}) y si el bono sigue siendo posible.
+
+\section{Valor de cada actuación}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+Actuación & Valor \\
+\midrule
+\texttt{dormida} & $10\,000$ (victoria instantánea: se toma siempre) \\
+\texttt{nada} & $0$ \\
+\texttt{lanzar} respetando un juego & $1000$ (siempre se toma) \\
+\texttt{lanzar} dados $R$ & $\mathbb{E}[\text{valor de la mano final}]$ \\
+\texttt{anotar} & $V(j,p)$ \\
+\texttt{sobre} & $0{,}55\,V$ si $V<0$; \quad $V - 0{,}01$ si $V \ge 0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+El factor $0{,}55$ refleja que, en el primer intento, una mala jugada pesa
+menos porque todavía queda el segundo intento para mejorarla. El $-0{,}01$ hace
+que, si anotar y dejar sobre valen lo mismo, Tesla prefiera anotar.
+
+\section{Valor esperado de relanzar}
+
+\paragraph{Codificación de la mano.} Una mano se guarda como un solo entero en
+base 6, según cuántas veces aparece cada cara:
+\[
+  \text{mano} = \sum_{c=1}^{6} n_c \cdot 6^{\,c-1}, \qquad 0 \le n_c \le 5.
+\]
+Así hay $6^6 = 46\,656$ estados posibles. Se usan como índice de una tabla de
+memoización (\texttt{memoria}), que se reinicia en cada llamada a \texttt{jugar}.
+
+\paragraph{Recursión.} Al relanzar el conjunto $R$, se quitan esos dados de la
+mano y se completan los dados que faltan, de a uno, con caras equiprobables:
+\[
+  E(\text{mano},k) =
+  \begin{cases}
+    \text{valorMano}(\text{mano}) & k = 5,\\[2pt]
+    \dfrac{1}{6}\displaystyle\sum_{c=1}^{6} E\big(\text{mano} + 6^{\,c-1},\,k+1\big) & k < 5.
+  \end{cases}
+\]
+Gracias a la memoización, las 31 formas de relanzar se evalúan compartiendo los
+subresultados.
+
+\paragraph{Valor de una mano final.} \texttt{valorMano} calcula los puntos que
+la mano daría en cada casilla abierta y se queda con el mejor $V(j,p)$. Si no
+puede anotar nada, usa el mejor tachado, $\max_j V(j,0)$. Después:
+\begin{itemize}
+  \item en el \textbf{segundo intento} se queda con el máximo entre ese valor y
+        el \emph{respaldo}, que es el valor de la jugada dejada como
+        \emph{sobre} en el primer intento;
+  \item en el \textbf{primer intento} un valor negativo se multiplica por
+        $0{,}55$, igual que en el caso de \texttt{sobre}.
+\end{itemize}
+
+\section{Puntos de una mano (\texttt{puntosMano})}
+
+Tesla repite las reglas de vuelque del motor a partir de los conteos $n_c$:
+\begin{itemize}
+  \item \textbf{Chicas:} $c\cdot\big(n_c + \min(2, n_{7-c})\big)$, porque se
+        pueden volcar hasta dos dados de la cara opuesta. Con cinco dados
+        iguales, $4c$.
+  \item Al volcar, un dado solo cambia por su opuesto, así que se agrupan los
+        pares $\{1,6\}$, $\{2,5\}$, $\{3,4\}$:
+  \begin{itemize}
+    \item \textbf{Escalera} (20): dos dados del par $\{3,4\}$, entre uno y dos
+          del par $\{1,6\}$, y sin caer en el caso que el motor no acepta.
+    \item \textbf{Full} (30): pares agrupados $3+2$ o $5$.
+    \item \textbf{Póker} (40): al menos 4 dados en un mismo par.
+    \item \textbf{Grande} (50): los 5 dados en un mismo par, salvo que sean
+          5 iguales (eso es dormida).
+  \end{itemize}
+\end{itemize}
+
+\section{Complejidad}
+
+Cada decisión recorre como mucho 31 opciones de relanzamiento sobre una tabla
+de 46\,656 entradas. En la práctica tarda unos 40\,$\mu$s por decisión, y
+1\,000 partidas completas tardan unos 2,2\,s. Todo usa solamente la biblioteca
+estándar de C++17.
+
+\section{Limitaciones}
+
+\begin{itemize}
+  \item Mira un solo relanzamiento hacia adelante. No planifica todo el turno
+        (dos intentos) ni el resto de la partida.
+  \item Los promedios $\mu_j$ y el factor $0{,}55$ son fijos. No se adaptan al
+        marcador de los rivales.
+\end{itemize}
+
+\end{document}
